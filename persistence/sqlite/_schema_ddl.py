@@ -627,6 +627,9 @@ BEGIN
     -- recreates the trigger above with that build's column list, leaves this one in place.
     UPDATE sessions SET transcript_revision = transcript_revision + 1 WHERE id = new.session_id;
 END;
+-- Detached-result replay probes only messages carrying metadata, including archived ancestors.
+CREATE INDEX IF NOT EXISTS idx_messages_session_metadata
+    ON messages(session_id) WHERE display_metadata IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_session_active
     ON messages(session_id, active, timestamp);
 CREATE INDEX IF NOT EXISTS idx_messages_display_page

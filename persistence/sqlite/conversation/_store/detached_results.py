@@ -12,7 +12,8 @@ from persistence.sqlite.conversation._store.rules import stamp_message_uid
 _LINEAGE_MATCH_SQL = """WITH RECURSIVE lineage(id) AS (SELECT ? UNION
     SELECT s.parent_session_id FROM sessions s JOIN lineage l ON s.id = l.id
     JOIN sessions p ON p.id = s.parent_session_id WHERE p.end_reason = 'compression'
-) SELECT m.id FROM messages m JOIN lineage l ON m.session_id = l.id WHERE """
+) SELECT m.id FROM lineage l CROSS JOIN messages m INDEXED BY idx_messages_session_metadata
+    WHERE m.session_id = l.id AND m.display_metadata IS NOT NULL AND """
 
 
 _DELEGATION_DELIVERY_MATCH = ("m.display_kind IN ('async_delegation_complete', 'hidden') AND json_extract(m.display_metadata, "
