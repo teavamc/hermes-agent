@@ -934,3 +934,36 @@ def test_clear_banner_shows_the_new_gateway_sessions_tools_and_short_label(store
     assert banner["session_id"] == "ab12cd34"
     assert sorted(t["function"]["name"] for t in banner["tools"]) == ["mcp__zeta__ro_probe", "read_file"]
     assert banner["get_toolset_for_tool"]("mcp__zeta__ro_probe") == "mcp-zeta"
+
+
+@pytest.mark.parametrize("label,finite,expected", [
+    ("kanban", True, "oneshot"), ("cron", True, "oneshot"), ("a2a", True, "oneshot"),
+    ("bot_room", True, "oneshot"), ("webhook", True, "oneshot"), ("webui", False, "cli"),
+    ("desktop", False, "gui"), ("tool", True, "tool"), ("tui", True, "oneshot"),
+])
+def test_inherited_source_round_trips_through_create_contract(store, monkeypatch, label, finite, expected):
+    from tui_gateway.contracts.canonical_sessions import CanonicalCreateParams
+
+    monkeypatch.setenv("HERMES_SESSION_SOURCE", label)
+    monkeypatch.delenv("HERMES_SESSION_SOURCE_EXPLICIT", raising=False)
+    monkeypatch.setenv("HERMES_SINGLE_QUERY_SESSION", str(int(finite)))
+    db, client = store
+    db.open_session(cli(), {})
+    frame = CanonicalCreateParams.model_validate(client.calls[-1][1])
+    assert frame.source == expected
+    assert os.environ["HERMES_SESSION_SOURCE"] == label
+
+
+def test_explicit_unknown_source_is_not_silently_relabelled(store, monkeypatch):
+    from pydantic import ValidationError
+    from tui_gateway.contracts.canonical_sessions import CanonicalCreateParams
+
+    monkeypatch.setenv("HERMES_SESSION_SOURCE", "unsupported")
+    monkeypatch.setenv("HERMES_SESSION_SOURCE_EXPLICIT", "1")
+    monkeypatch.setenv("HERMES_SINGLE_QUERY_SESSION", "1")
+    db, client = store
+    db.open_session(cli(), {})
+    params = client.calls[-1][1]
+    assert params["source"] == "unsupported"
+    with pytest.raises(ValidationError, match="source"):
+        CanonicalCreateParams.model_validate(params)

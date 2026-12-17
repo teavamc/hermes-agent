@@ -208,10 +208,16 @@ class GatewaySessionStore:
 
     def _create_params(self, launch, title, record_cwd):
         from agent.session_source import CLI_FAMILY_SOURCES, create_surface, session_source_for
+        from gateway.session_context import get_session_env
+        from gateway.session_policy import SURFACES
         params = _creation_policy(launch or {})
         params["cwd"] = _launch_cwd()
-        # Main's row label: ``cli``, ``oneshot`` for a finite -q/-Q run, or an explicit --source.
-        params["source"] = create_surface(session_source_for("cli"))
+        source = create_surface(session_source_for("cli"))
+        # A worker label describes the parent, not an accepted session.create surface.
+        # Leave explicit --source requests to the owner, including its rejection of unknown labels.
+        if source not in SURFACES and get_session_env("HERMES_SESSION_SOURCE_EXPLICIT", "") != "1":
+            source = "oneshot" if get_session_env("HERMES_SINGLE_QUERY_SESSION", "") == "1" else "cli"
+        params["source"] = source
         # Main's row stamp (run_agent._launch_cwd_for_session): this process's cwd (``-w`` never
         # chdirs, so the repo root), only for a CLI-family label on a local terminal backend.
         local = (os.getenv("TERMINAL_ENV") or "local").strip().lower() in ("", "local")
