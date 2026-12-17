@@ -9,8 +9,28 @@ import time
 import pytest
 
 
+def _quoted_manager_environment(case, props, home, tmp_path):
+    manager_env = r"MANPAGER=$'less -R\t\'quoted\'\nHERMES_HOME=/other'" + "\n"
+    props["Environment"] = "HERMES_SUPERVISED_CHILD=1"
+    if case == "ansi_broken":
+        manager_env = r"BAD=$'truncated\n" + "\n"
+    if case == "ansi_suffix":
+        manager_env = r"BAD=$'x\t' HERMES_HOME=/other" + "\n"
+    if case == "ansi_unit":
+        props["Environment"] += r" OTHER=bad\tvalue"
+    if case == "ansi_home":
+        manager_env += r"HERMES_HOME=$'/srv/other\troot'"
+    else:
+        target = tmp_path / "other" if case == "ansi_wrong" else home
+        manager_env += f'HERMES_HOME="{target}"'
+    return manager_env
+
+
 @pytest.mark.platforms("linux")
 @pytest.mark.parametrize("case,reason", [
+    ("ansi", "deadline"), ("ansi_wrong", "profile_mismatch"),
+    ("ansi_home", "service_identity_unverified"), ("ansi_broken", "service_identity_unverified"),
+    ("ansi_unit", "service_identity_unverified"), ("ansi_suffix", "service_identity_unverified"),
     ("custom", "deadline"), ("named", "deadline"), ("alias", "deadline"),
     ("default", "deadline"),
     ("wrong_home", "profile_mismatch"), ("wrong_user", "service_account_mismatch"),
@@ -62,6 +82,8 @@ def test_ensure_checks_effective_service_binding_before_start(tmp_path, monkeypa
                  ExecStart=f'{{ path={command.split()[0]} ; argv[]={command} ; ignore_errors=no ; }}',
                  DropInPaths=str(unit.parent / (unit.name + '.d') / 'override.conf') if case == "dropin_home" else "")
     manager_env = ""
+    if case.startswith("ansi"):
+        manager_env = _quoted_manager_environment(case, props, home, tmp_path)
     if case == "wrong_user":
         props['User'] = str(os.getuid() + 1)
     if case == "missing_identity":

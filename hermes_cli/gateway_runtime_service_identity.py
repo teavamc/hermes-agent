@@ -185,6 +185,21 @@ def environment_pairs(value: str) -> dict[str, str]:
     return result
 
 
+def _manager_identity(value: str) -> dict[str, str]:
+    """show-environment prints one assignment per line, unlike the unit's Environment property."""
+    result = {}
+    for line in value.split("\n"):
+        # A complete ANSI-C literal on an unrelated assignment cannot set either home.
+        # Never evaluate shell text or drop a suffix that could be another assignment.
+        quoted = re.fullmatch(r"([A-Za-z_][A-Za-z_0-9]*)=\$'(?:[^'\\]|\\.)*'", line)
+        if quoted:
+            if quoted[1] in {"HOME", "HERMES_HOME"}:
+                _unverified("the manager home uses ANSI-C quoting")
+            continue
+        result.update(environment_pairs(line))
+    return result
+
+
 def apply_unset_environment(env: dict[str, str], value: str) -> dict[str, str]:
     """systemd's ``UnsetEnvironment=`` *value* (as ``systemctl show`` prints it), applied last to *env*: a
     ``NAME`` drops the variable, a ``NAME=VALUE`` only that exact assignment (systemd.exec(5))."""
@@ -221,7 +236,7 @@ def verify_systemd(props: dict[str, str], manager_env: str, home: Path, *, syste
         service_uid = 0 if system else uid
     if service_uid != uid:
         raise ValueError("service_account_mismatch")
-    inherited = environment_pairs(manager_env)
+    inherited = _manager_identity(manager_env)
     env = inherited if not system else {k: v for k, v in inherited.items() if k in props["PassEnvironment"].split()}
     env.update(environment_pairs(props["Environment"]))
     apply_unset_environment(env, props["UnsetEnvironment"])
