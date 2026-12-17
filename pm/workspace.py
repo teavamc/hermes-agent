@@ -1074,7 +1074,8 @@ def _registry_pins(lock: Path) -> tuple[dict, dict]:
     return pins, forks
 
 
-def core_lock_upgrades(core_lock: Path, seed_lock: Path, *, python: Path | None = None) -> list[str]:
+def core_lock_upgrades(core_lock: Path, seed_lock: Path, *, python: Path | None = None,
+                       allow_legacy_holdbacks: bool = False) -> list[str]:
     """``uv lock -P`` requirements moving a seeded generation onto core's newer pins.
 
     uv keeps every seeded pin that still resolves, so a core uv.lock bump (a security fix in a
@@ -1085,6 +1086,8 @@ def core_lock_upgrades(core_lock: Path, seed_lock: Path, *, python: Path | None 
     When the seed's generation recorded the core lock it was built from, only a pin core moved
     since then counts, so a plugin holding a package below core's pin keeps it. A fork the
     installing *python* never selects is skipped: ``-P`` unpins the name in every fork.
+    With *allow_legacy_holdbacks*, only a generation missing the old core lock may resolve
+    below the target. A recorded core bump still requires the exact version.
     """
     import tomllib
 
@@ -1096,6 +1099,9 @@ def core_lock_upgrades(core_lock: Path, seed_lock: Path, *, python: Path | None 
     record = seed_lock.with_name(CORE_LOCK_RECORD)
     built_from = _registry_pins(record) if record.is_file() else None
     target = _target_environment(python) if python is not None else None
+    # Without a record we cannot distinguish an old core pin from a plugin holdback.
+    # A ceiling asks uv to move toward core within the workspace's declared constraints.
+    operator = "<=" if allow_legacy_holdbacks and built_from is None else "=="
     upgrades = []
     for package in tomllib.loads(core_lock.read_text(encoding="utf-8-sig")).get("package", []):
         name = canonicalize_name(package.get("name", ""))
@@ -1117,7 +1123,7 @@ def core_lock_upgrades(core_lock: Path, seed_lock: Path, *, python: Path | None 
         if all(version > pinned for pinned in prior):
             # A name core forks by platform carries each fork's markers, or the exact pins clash.
             joined = " or ".join(f"({marker})" for marker in markers)
-            upgrades.append(f"{name}=={version}" + (f"; {joined}" if joined else ""))
+            upgrades.append(f"{name}{operator}{version}" + (f"; {joined}" if joined else ""))
     return upgrades
 
 

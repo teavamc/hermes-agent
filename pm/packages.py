@@ -989,7 +989,8 @@ class Venv(StatePackage):
                 replay = recorded.parent
             seed = (Path(prior["resolved_lock"]) if members and prior.get("resolved_lock")
                     else project / "uv.lock")
-            upgrade = (core_lock_upgrades(project / "uv.lock", seed, python=environment.python)
+            upgrade = (core_lock_upgrades(project / "uv.lock", seed, python=environment.python,
+                                          allow_legacy_holdbacks=True)
                        if seed != project / "uv.lock" else [])
             lock_and_sync(members, extras, root=generation / "workspace",
                           seed_lock=seed, frozen=repair or not members, replay=replay,

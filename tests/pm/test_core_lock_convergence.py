@@ -251,3 +251,21 @@ def test_a_bump_to_a_fork_this_python_never_installs_leaves_its_fork_on_cores_pi
     installed = subprocess.run([str(venv_python(environment)), "-I", "-c", "import pkgb; print(pkgb.__version__)"],
                                check=True, capture_output=True, text=True, timeout=60).stdout.strip()
     assert installed == ("1.2" if on_314 else "2.0")
+
+
+@pytest.mark.parametrize("capped", [True, False])
+def test_legacy_seed_converges_within_plugin_bounds(update, capped):
+    core, home, plugin, enable, sync, ship = update
+    plugin("legacy", "pkgb>=1.2,<1.3" if capped else "pkgb>=1.2,<2")
+    enable("legacy")
+    first = sync()
+    assert _versions(first, "pkgb") == ["1.2"]
+    first.with_name(ws.CORE_LOCK_RECORD).unlink()
+    ship("pkgb", "1.3")
+    assert _versions(core / "uv.lock", "pkgb") == ["1.3"]
+    # A still newer release is available, but core has not selected it.
+    _fixtures._wheel(core.parent / "wheels", "pkgb", "1.4")
+    second = sync()
+    assert _versions(second, "pkgb") == ["1.2" if capped else "1.3"]
+    assert second.with_name(ws.CORE_LOCK_RECORD).read_bytes() == (core / "uv.lock").read_bytes()
+    assert yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))["plugins"]["enabled"] == ["legacy"]
