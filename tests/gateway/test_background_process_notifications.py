@@ -880,3 +880,36 @@ async def test_raw_output_modes_are_human_facing(monkeypatch, tmp_path):
         assert "proc_deadbeef" not in text and "[Background process" not in text and "~" not in text
         assert "\x1b[" not in text
         assert "make -j8 all" in text
+
+
+@pytest.mark.parametrize("kind,chat,thread,team", [
+    ("group", "C123", None, "T123"), ("dm", "D123", None, "T123"),
+    ("dm", "D123", "1712345678.000001", "T123"),
+    ("group", "G123", "1712345678.000001", "T123"),
+    ("thread", "C123", "1712345678.000001", "T123"),
+    ("dm", "D123", "1712345678.000001", None), ("group", "C123", None, None),
+])
+def test_slack_completion_round_trip(kind, chat, thread, team):
+    from gateway.run_auto_resume import _session_route
+    from gateway.session import SessionSource, build_session_key
+
+    source = SessionSource(platform=Platform.SLACK, chat_type=kind, chat_id=chat, user_id="U456",
+                           scope_id=team, thread_id=thread)
+    key = build_session_key(source, profile="work", thread_sessions_per_user=True)
+    event = {"session_key": key}
+    GatewayRunner._enrich_async_delegation_routing(None, event)
+    resumed = _session_route({"origin_session": key})
+    assert _parse_session_key(key)["profile"] == "work"
+    for route in (event, resumed):
+        assert route["chat_id"] == chat
+        assert (route.get("scope_id") or None) == team
+        assert (route.get("thread_id") or None) == thread
+
+
+def test_slack_key_only_source_keeps_the_team_and_topic(monkeypatch, tmp_path):
+    runner = _build_runner(monkeypatch, tmp_path, "all")
+    key = "agent:main~:slack:channel:T_BETA:C123:1700000000.000001:U456"
+    source = runner._build_process_event_source({"session_key": key})
+    assert (source.profile, source.scope_id, source.chat_id, source.thread_id) == (
+        "main", "T_BETA", "C123", "1700000000.000001")
+    assert _parse_session_key("agent:main:slack:dm:T123") is None

@@ -6,6 +6,7 @@ import hashlib
 import logging
 import os
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -747,6 +748,23 @@ def is_single_principal_session(
         return False  # a participant-less group key is the whole chat's
     thread_id = source.thread_id or source.prospective_thread_id
     return group_sessions_per_user and (thread_sessions_per_user or not thread_id)
+
+
+def slack_key_route(route: dict, slots: list[str]) -> dict | None:
+    """Recover a Slack destination from build_session_key, including legacy unscoped keys."""
+    chat, *suffix = slots
+    if re.fullmatch(r"T[A-Z0-9_]+", chat):
+        if not suffix:
+            return None
+        route["scope_id"] = chat
+        chat, *suffix = suffix
+    if not chat:
+        return None
+    route["chat_id"] = chat
+    # Group keys may end in the participant alone, or a thread timestamp then the participant.
+    if suffix and (route["chat_type"] in {"dm", "thread"} or re.fullmatch(r"[0-9]+[.][0-9]+", suffix[0])):
+        route["thread_id"] = suffix[0]
+    return route
 
 
 def build_session_key(
